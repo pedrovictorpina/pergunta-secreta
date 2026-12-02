@@ -18,7 +18,8 @@ const QUESTION_THEMES = {
   filmes: ['Filmes', require('./perguntas/filmes.json')],
   paises: ['Países', require('./perguntas/paises.json')],
   musica: ['Música', require('./perguntas/musica.json')],
-  ciencia: ['Ciência e natureza', require('./perguntas/ciencia.json')]
+  ciencia: ['Ciência e natureza', require('./perguntas/ciencia.json')],
+  biblia: ['Bíblia', require('./perguntas/biblia.json')]
 };
 const QUESTION_DIFFICULTIES = { facil: 'Fácil', medio: 'Médio', dificil: 'Difícil' };
 
@@ -26,6 +27,7 @@ const rooms = new Map();
 const MAX_PLAYERS = 12;
 const MAX_ROOMS = 400;
 const ROOM_TTL = 4 * 60 * 60 * 1000;
+const TURN_TIME = 30000;
 const NAME_PATTERN = /\S/;
 const ROOM_CHANNEL = code => 'room:' + code;
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9 ]/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -52,6 +54,37 @@ function connected(room, id) { return Boolean(player(room, id)?.connected); }
 function canPlay(p) { return Boolean(p?.connected && !p.spectator); }
 function nameOf(room, id) { return player(room, id)?.name || 'Participante'; }
 function currentPicker(room) { return room.players[room.turnIndex]; }
+function turnPlayer(room) {
+  if (room.phase === 'pick') return canPlay(currentPicker(room)) ? currentPicker(room) : null;
+  if (room.phase === 'guess') return player(room, room.guessOrder[room.guessIndex]);
+  return null;
+}
+function syncTimer(room, reset = false) {
+  const p = turnPlayer(room);
+  const key = p?.connected && !room.paused ? `${room.phase}:${p.id}` : null;
+  if (!reset && room.timerKey === key) return;
+  clearTimeout(room.turnTimer);
+  room.turnTimer = null;
+  room.timerKey = key;
+  room.turnDeadline = null;
+  if (!key) return;
+  const remaining = room.pausedTime ?? TURN_TIME;
+  room.pausedTime = null;
+  room.turnDeadline = Date.now() + remaining;
+  room.turnTimer = setTimeout(() => expireTurn(room), remaining);
+  room.turnTimer.unref?.();
+}
+function expireTurn(room) {
+  if (!rooms.has(room.code) || room.paused || !room.turnDeadline || Date.now() < room.turnDeadline) return false;
+  const p = turnPlayer(room);
+  if (!p?.connected) return false;
+  addLog(room, `${p.name} ficou sem tempo e passou a vez.`);
+  if (room.phase === 'guess') advanceGuess(room);
+  else room.turnIndex = nextConnectedIndex(room, room.turnIndex);
+  syncTimer(room, true);
+  publish(room);
+  return true;
+}
 function nextConnectedIndex(room, current) {
   if (!room.players.length) return 0;
   for (let n = 1; n <= room.players.length; n++) {
@@ -134,6 +167,7 @@ function removePlayer(room, p, { kicked = false } = {}) {
   }
   if (room.players.length === 0) {
     clearTimeout(room.hostTimer);
+    clearTimeout(room.turnTimer);
     rooms.delete(room.code);
     return;
   }
@@ -165,12 +199,13 @@ function closeRoom(room) {
     }
   }
   clearTimeout(room.hostTimer);
+  clearTimeout(room.turnTimer);
   rooms.delete(room.code);
 }
 
 function publicState(room, eventOffset = 0) {
   return {
-    phase: room.phase, paused: room.paused, round: room.round, matchLength: room.matchLength, questionLabel: room.questionLabel,
+    phase: room.phase, paused: room.paused, turnDeadline: room.turnDeadline, turnRemaining: room.paused ? room.pausedTime : null, serverTime: Date.now(), round: room.round, matchLength: room.matchLength, questionLabel: room.questionLabel,
     players: room.players.map(p => ({ id: p.id, name: p.name, score: p.score, connected: p.connected, spectator: p.spectator === true })),
     hostId: room.hostId, turnIndex: room.turnIndex, guessOrder: room.guessOrder,
     guessIndex: room.guessIndex, wordCount: room.wordCount,
@@ -179,6 +214,7 @@ function publicState(room, eventOffset = 0) {
   };
 }
 function publish(room) {
+  syncTimer(room);
   room.lastActivity = Date.now();
   const state = publicState(room, room.publishedEvents);
   room.publishedEvents = room.events.length;
@@ -226,6 +262,7 @@ function bindPlayer(socket, room, p) {
   socket.join(ROOM_CHANNEL(room.code));
   socket.data.session = { roomCode: room.code, playerId: p.id };
   if (!room.paused && room.phase === 'pick' && canPlay(p) && !canPlay(currentPicker(room))) room.turnIndex = room.players.indexOf(p);
+  syncTimer(room);
   if (room.hostTimer && room.hostId === p.id) clearTimeout(room.hostTimer);
 }
 function getSession(socket) {
@@ -245,9 +282,11 @@ function parseRoundSettings(input) {
   }
   const theme = input?.theme ?? 'gerais';
   const difficulty = input?.difficulty ?? 'medio';
+  const maxWords = input?.maxWords ?? null;
   if (typeof theme !== 'string' || !Object.hasOwn(QUESTION_THEMES, theme)) return { error: 'Escolha um tema disponível.' };
   if (typeof difficulty !== 'string' || !Object.hasOwn(QUESTION_DIFFICULTIES, difficulty)) return { error: 'Escolha Fácil, Médio ou Difícil.' };
-  return { settings: { mode: 'surprise', theme, difficulty } };
+  if (maxWords !== null && ![10, 15, 20].includes(maxWords)) return { error: 'Escolha um limite de palavras disponível.' };
+  return { settings: { mode: 'surprise', theme, difficulty, maxWords } };
 }
 
 function handleAction(room, p, payload) {
@@ -256,9 +295,15 @@ function handleAction(room, p, payload) {
     if (room.hostId !== p.id) return 'Somente o anfitrião pode pausar ou retomar a partida.';
     const pause = action === 'pause';
     if (pause === room.paused || (room.phase !== 'pick' && room.phase !== 'guess')) return 'Esta ação não está disponível agora.';
+    if (pause) room.pausedTime = room.turnDeadline ? Math.max(0, room.turnDeadline - Date.now()) : null;
     room.paused = pause;
     addLog(room, pause ? 'Partida pausada pelo anfitrião.' : 'Partida retomada pelo anfitrião.');
-    if (!pause) repairTurn(room);
+    if (!pause) {
+      const previous = room.timerPlayerId;
+      repairTurn(room);
+      if (turnPlayer(room)?.id !== previous) room.pausedTime = null;
+    } else room.timerPlayerId = turnPlayer(room)?.id;
+    syncTimer(room, true);
     return null;
   }
   if (room.paused && action !== 'restart') return 'A partida está pausada. Aguarde o anfitrião retomar.';
@@ -283,8 +328,13 @@ function handleAction(room, p, payload) {
         asked = new Set();
         room.asked.set(questions, asked);
       }
-      if (asked.size >= questions.length) asked.clear();
-      const available = questions.map((_, i) => i).filter(i => !asked.has(i));
+      const eligible = questions.map((_, i) => i).filter(i => settings.maxWords === null || wordsOf(questions[i][0]).length <= settings.maxWords);
+      if (!eligible.length) return 'Não há perguntas para esse tema, dificuldade e limite de palavras.';
+      let available = eligible.filter(i => !asked.has(i));
+      if (!available.length) {
+        eligible.forEach(i => asked.delete(i));
+        available = eligible;
+      }
       const i = available[crypto.randomInt(available.length)];
       asked.add(i);
       [question, answer] = questions[i];
@@ -327,6 +377,7 @@ function handleAction(room, p, payload) {
       room.eventVersion++;
     }
     room.paused = false;
+    room.pausedTime = null;
     room.phase = 'lobby';
     room.turnIndex = nextConnectedIndex(room, room.turnIndex);
     room.wordCount = 0; room.wordTokens = []; room.answer = ''; room.question = '';
@@ -408,8 +459,13 @@ io.on('connection', socket => {
   socket.on('action', (data, ack) => {
     const session = getSession(socket);
     if (!session) return fail(ack, 'A sessão expirou. Recarregue a página e entre novamente.');
+    if (expireTurn(session.room)) return fail(ack, 'O tempo terminou. A vez passou para o próximo jogador.');
     const message = handleAction(session.room, session.p, data);
     if (message) return fail(ack, message);
+    if (['start', 'reveal', 'skipPick', 'guess', 'skipGuess', 'restart', 'nextRound', 'rematch'].includes(data?.action)) {
+      session.room.pausedTime = null;
+      syncTimer(session.room, true);
+    }
     ok(ack, {});
     publish(session.room);
   });
@@ -463,6 +519,7 @@ const cleanRooms = setInterval(() => {
   for (const [code, room] of rooms) {
     if (Date.now() - room.lastActivity > ROOM_TTL && !room.players.some(x => x.connected)) {
       clearTimeout(room.hostTimer);
+      clearTimeout(room.turnTimer);
       rooms.delete(code);
     }
   }

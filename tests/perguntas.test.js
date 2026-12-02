@@ -3,19 +3,20 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-test('catálogos têm 900 perguntas distribuídas por tema e dificuldade', () => {
+test('catálogos têm 1200 perguntas distribuídas por tema e dificuldade', () => {
   const catalogs = {
     gerais: require('../perguntas/gerais.json'),
     filmes: require('../perguntas/filmes.json'),
     paises: require('../perguntas/paises.json'),
     musica: require('../perguntas/musica.json'),
-    ciencia: require('../perguntas/ciencia.json')
+    ciencia: require('../perguntas/ciencia.json'),
+    biblia: require('../perguntas/biblia.json')
   };
   const seen = new Set();
 
   for (const [theme, catalog] of Object.entries(catalogs)) {
     assert.deepEqual(Object.keys(catalog), ['facil', 'medio', 'dificil']);
-    const counts = theme === 'gerais' ? [167, 167, 166] : [34, 33, 33];
+    const counts = theme === 'gerais' ? [167, 167, 166] : theme === 'biblia' ? [100, 100, 100] : [34, 33, 33];
     assert.deepEqual(Object.values(catalog).map(pool => pool.length), counts, theme);
 
     for (const [question, answer] of Object.values(catalog).flat()) {
@@ -28,5 +29,5 @@ test('catálogos têm 900 perguntas distribuídas por tema e dificuldade', () =>
       seen.add(key);
     }
   }
-  assert.equal(seen.size, 900);
+  assert.equal(seen.size, 1200);
 });

@@ -11,6 +11,7 @@
   let lobbySettings = null, editorSnapshot = null;
   let logCount = 0;
   let logVersion = null;
+  let clockOffset = 0;
   const queryRoom = new URLSearchParams(location.search).get('sala');
   const urlCode = String(queryRoom || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
 
@@ -38,6 +39,7 @@
     roomCode = welcome.code;
     myPlayerId = welcome.playerId;
     state = welcome.state;
+    clockOffset = state.serverTime - Date.now();
     $('event-log').replaceChildren();
     logCount = 0;
     logVersion = null;
@@ -183,7 +185,8 @@
     return {
       mode: document.querySelector('input[name="question-mode"]:checked').value,
       question: $('custom-question').value.trim(), answer: $('custom-answer').value.trim(),
-      theme: $('question-theme').value, difficulty: $('question-difficulty').value
+      theme: $('question-theme').value, difficulty: $('question-difficulty').value,
+      maxWords: $('question-length').value ? Number($('question-length').value) : null
     };
   }
   function showQuestionMode() {
@@ -197,6 +200,7 @@
     $('custom-answer').value = options.answer ?? '';
     if (options.theme) $('question-theme').value = options.theme;
     if (options.difficulty) $('question-difficulty').value = options.difficulty;
+    $('question-length').value = options.maxWords == null ? '' : String(options.maxWords);
     showQuestionMode();
   }
   function editNextRound() {
@@ -246,6 +250,7 @@
     const spectator = state.players.find(p => p.id === myPlayerId)?.spectator;
     const players = state.players.filter(p => !p.spectator);
     const activeRound = state.phase === 'pick' || state.phase === 'guess';
+    updateTimer();
     $('match-controls').hidden = !isHost || state.round === 0;
     $('pause-match').hidden = !activeRound;
     $('pause-match').textContent = state.paused ? 'Retomar partida' : 'Pausar partida';
@@ -304,11 +309,13 @@
     $('turnbar').hidden = state.phase === 'ended';
     $('skip-pick').hidden = !iCanPick || players.filter(p => p.connected).length < 2;
     const turnMessage = state.paused ? 'Partida pausada.' : guessing ? (iCanGuess ? 'É sua vez de palpitar.' : `${guesser?.name || 'Outro jogador'} está na vez de palpitar.`) :
-      iCanPick ? 'É sua vez! Escolha um número.' : picker ? `${picker.name} vai escolher uma palavra.` : 'Aguardando um jogador se reconectar.';
+      iCanPick ? 'É sua vez de escolher uma palavra.' : picker ? `${picker.name} está escolhendo uma palavra.` : 'Aguardando um jogador se reconectar.';
     if ($('board-caption').textContent !== turnMessage) $('board-caption').textContent = turnMessage;
-    $('guess-panel').hidden = !guessing;
-    $('guess-caption').textContent = state.paused ? 'Aguardando retomada' : iCanGuess ? 'É sua vez de responder.' : `${guesser?.name || 'Outro jogador'} está na vez de responder.`;
-    $('guess-count').textContent = state.paused ? '' : `Palpite ${idx + 1} de ${state.guessOrder.length}`;
+    $('board-caption').classList.toggle('my-turn', iCanPick || iCanGuess);
+    $('turn-status').classList.toggle('my-turn', iCanPick || iCanGuess);
+    $('guess-panel').hidden = false;
+    $('guess-caption').textContent = state.phase === 'ended' ? 'Rodada encerrada.' : state.paused ? 'Partida pausada.' : turnMessage;
+    $('guess-count').textContent = state.paused || state.phase === 'ended' ? '' : guessing ? `Palpite ${idx + 1} de ${state.guessOrder.length}` : 'Escolha da palavra';
     $('guess-clue').innerHTML = guessing ? Array.from({ length: state.wordCount }, (_, index) => {
       const word = state.revealed[index];
       if (!word) return '<span class="clue-gap" aria-hidden="true">___</span>';
@@ -349,6 +356,12 @@
       $('guess-panel').scrollIntoView({ block: 'nearest' });
     }
     if (showFinal && window.matchMedia('(max-width: 600px)').matches) $('round-result').scrollIntoView({ block: 'start' });
+  }
+  function updateTimer() {
+    const timer = $('turn-timer');
+    const remaining = state?.paused ? state.turnRemaining : state?.turnDeadline == null ? null : state.turnDeadline - (Date.now() + clockOffset);
+    timer.hidden = remaining == null;
+    if (remaining != null) timer.textContent = `Tempo ${state.paused ? 'pausado' : 'restante'}: ${Math.ceil(Math.max(0, remaining) / 1000)} s`;
   }
   async function copy(text, successMessage) {
     showError('invite-status', '');
@@ -478,6 +491,7 @@
     socket.on('roomState', next => {
       if (!ready) return;
       state = next;
+      clockOffset = next.serverTime - Date.now();
       updateLog(next);
       render();
     });
@@ -514,6 +528,7 @@
   }
 
   bind();
+  setInterval(updateTimer, 250);
   if (urlCode) { $('join-code').value = urlCode; $('join-name').focus(); }
   const previous = getSaved();
   if (previous && (!urlCode || previous.code === urlCode)) {

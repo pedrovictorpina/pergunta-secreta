@@ -29,6 +29,10 @@
     label{display:block;color:#e2e8f9;font-size:13px;font-weight:800;margin:17px 0 8px}
     input,textarea,select{width:100%;border:1px solid #4a5876;border-radius:12px;background:#11182b;color:var(--ink);padding:13px 14px;outline:none;resize:vertical}
     input:focus,textarea:focus,select:focus{border-color:var(--mint);box-shadow:0 0 0 3px #8cecc327} input::placeholder,textarea::placeholder{color:#7d89a7}
+    select{appearance:none;min-height:48px;padding:13px 42px 13px 14px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 15px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+    select:hover{border-color:var(--mint)}
+    select:disabled{opacity:.6;cursor:not-allowed}
+    select option{background:var(--panel);color:var(--ink)}
     .btn{display:inline-flex;justify-content:center;align-items:center;gap:8px;border:0;border-radius:12px;min-height:45px;padding:10px 17px;font-weight:850;transition:filter .15s,transform .15s}
     .btn:enabled:hover{filter:brightness(1.08);transform:translateY(-1px)}
     .danger{color:#ffdce6;background:#542d40;border:1px solid #af617d}.danger:hover{background:#68334b}.primary{color:#122c2b;background:linear-gradient(110deg,var(--mint),#aff5fc)}.secondary{color:#eef2ff;background:#35415e;border:1px solid #576688}.ghost{color:#dce5f7;background:transparent;border:1px solid var(--line)}
@@ -66,6 +70,8 @@
     .turnbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px}
     .side{display:flex;flex-direction:column;gap:18px}.side .card{padding:22px}.side h3{margin:0 0 14px;font-size:18px;letter-spacing:-.03em}
     .whose{border:1px solid #5c8f8b;background:#2a4547;border-radius:12px;padding:13px 14px;margin:0 0 14px}.whose .mini{font-size:11px;letter-spacing:.1em;font-weight:800;text-transform:uppercase;color:#bcdfd4}
+    .whose.my-turn{border:2px solid var(--mint)}
+    .caption.my-turn{color:var(--mint)}
     .whose strong{display:block;font-size:23px;letter-spacing:-.025em}.order{font-size:12px;color:#c4d2e6;overflow-wrap:anywhere}
     .guessform{display:flex;flex-direction:column;gap:9px}.feedback{font-size:14px;color:var(--warning);margin:12px 0 0}.feedback:empty{margin:0}
     #guess-caption{margin:0 0 4px;overflow-wrap:anywhere}
@@ -89,6 +95,7 @@
       #room-view:has(#game-view:not([hidden]))>.room-bar{grid-column:1;margin:0;padding:14px}
       #room-view:has(#game-view:not([hidden]))>.room-bar .room-actions{display:grid;grid-template-columns:1fr;width:100%}
       #room-view:has(#game-view:not([hidden]))>#match-controls{grid-column:1;grid-row:2}
+      #room-view:has(#game-view:not([hidden]))>#turn-timer{grid-column:1;grid-row:3;margin:0}
       #room-view:has(#game-view:not([hidden]))>#room-error,#room-view:has(#game-view:not([hidden]))>#connection-warning,#room-view:has(#game-view:not([hidden]))>#pause-status{grid-column:2 / 4;margin:0}
       #game-view:not([hidden]){grid-column:2 / 4;grid-row:1 / 4;min-width:0}
       #game-view>.hero{display:none}
@@ -105,7 +112,7 @@
       header{margin-bottom:16px}.brand{font-size:14px;gap:8px}.mark{width:36px;height:36px;flex:0 0 36px;font-size:24px}.online{font-size:11px;padding:5px 8px}
       .start-card,.lobby-card,.board,.side .card{padding:14px;min-width:0}.game-grid{gap:12px}
       #game-view>.hero{display:none}.side{display:contents}.side .history{grid-column:auto}
-      #guess-panel:has(.guessform:not([hidden])){order:-1;scroll-margin-top:max(12px,env(safe-area-inset-top))}
+      #guess-panel{order:-1;scroll-margin-top:max(12px,env(safe-area-inset-top))}
       #guess-panel .whose{margin-bottom:8px;padding:9px 12px}#guess-panel h3{margin-bottom:8px}
       .words{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.word{min-height:64px;padding:8px 10px}.word .lock{font-size:20px}
       .board-head h2{font-size:22px}.progress{margin:10px 0 12px}.count{padding:5px 8px}
@@ -121,7 +128,7 @@
       label,.ghost,.secondary,.online,.pill,.tip,.count,.word .num,.word .val,.word .lock,.whose .mini,.order,.logs li,footer{color:var(--ink)}
       .online.ok,.pill.me{color:var(--mint)}.online.bad{color:var(--error)}.pill.away{color:var(--warning)}
       .online,.person-row,.choice,.tip,.count,.secondary,.word,.progress{background:var(--panel2);border-color:var(--line)}
-      input,textarea,select{background:var(--panel);border-color:var(--line)}input::placeholder,textarea::placeholder{color:var(--muted)}
+      input,textarea,select{background-color:var(--panel);border-color:var(--line)}input::placeholder,textarea::placeholder{color:var(--muted)}
       .word.revealed,.whose,.endbox{background:#e1f5ed;border-color:#83b6a7}.word:disabled:not(.revealed){opacity:1}
       .danger,.error{background:#fce8ef;color:var(--error);border-color:#c5879b}.danger:hover{background:#f7d8e4}
       .connect-warning{background:#fff0d7;color:var(--warning);border-color:#b89465}
@@ -194,6 +201,7 @@
       </div>
     </section>
     <p id="pause-status" class="connect-warning" role="status" hidden>Partida pausada. Aguarde o anfitrião retomar.</p>
+    <p id="turn-timer" class="count" hidden></p>
     <dialog id="round-editor" class="card room-dialog" aria-labelledby="round-editor-title">
       <form id="round-editor-form">
         <h2 id="round-editor-title">Editar próxima rodada</h2>
@@ -223,6 +231,7 @@
                 <option value="paises">Países</option>
                 <option value="musica">Música</option>
                 <option value="ciencia">Ciência e natureza</option>
+                <option value="biblia">Bíblia</option>
               </select>
             </div>
             <div>
@@ -231,6 +240,15 @@
                 <option value="facil">Fácil</option>
                 <option value="medio" selected>Médio</option>
                 <option value="dificil">Difícil</option>
+              </select>
+            </div>
+            <div>
+              <label for="question-length">Tamanho da pergunta</label>
+              <select id="question-length">
+                <option value="">Qualquer tamanho</option>
+                <option value="10">Até 10 palavras</option>
+                <option value="15">Até 15 palavras</option>
+                <option value="20">Até 20 palavras</option>
               </select>
             </div>
           </div>
@@ -278,7 +296,7 @@
         </section>
         <aside class="side">
           <section class="card" id="guess-panel"><h3>Hora dos palpites</h3>
-            <div class="whose">
+            <div class="whose" id="turn-status">
               <div class="mini" id="guess-count"></div>
               <strong id="guess-caption"></strong>
               <div id="guess-clue" class="clue-preview" role="group" aria-label="Palavras reveladas na ordem da pergunta" tabindex="0"></div>

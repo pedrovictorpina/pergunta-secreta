@@ -67,9 +67,10 @@ Substitua os arquivos do projeto no **mesmo repositório GitHub** usado pelo ser
 2. Quem está na vez escolhe um número. A palavra revelada aparece **para todos** no tabuleiro e na prévia da pergunta com lacunas, acima do palpite.
 3. Os palpites seguem automaticamente a ordem circular, começando por quem pediu a dica. Quem entra durante os palpites acompanha a jogada e participa a partir da próxima dica.
 4. Cada pessoa pode tentar uma vez por palavra revelada. Se ninguém acertar, o próximo participante pede outra palavra.
+   Cada vez de escolher uma palavra ou dar um palpite dura 30 segundos. Ao terminar, a vez passa automaticamente. Quando o anfitrião pausa a partida, o tempo restante fica congelado.
 5. Quem acerta ganha um ponto. No fim da partida, todos veem a classificação e os empates. O anfitrião pode preparar uma revanche na mesma sala, com o placar zerado.
 6. Com um só jogador, ele pode pedir novas palavras após errar ou pular a tentativa.
-7. Na pergunta surpresa, o anfitrião escolhe o tema e a dificuldade. A sala sorteia uma pergunta diferente a cada rodada até esgotar a combinação escolhida. Também é possível cadastrar uma pergunta própria.
+7. Na pergunta surpresa, o anfitrião escolhe o tema, a dificuldade e, se quiser, o tamanho máximo da pergunta. A sala sorteia perguntas sem repetir até esgotar as disponíveis na combinação escolhida. Também é possível cadastrar uma pergunta própria.
 
 ### Temas e dificuldade
 
@@ -80,6 +81,7 @@ Substitua os arquivos do projeto no **mesmo repositório GitHub** usado pelo ser
 | Países | 34 | 33 | 33 | 100 |
 | Música | 34 | 33 | 33 | 100 |
 | Ciência e natureza | 34 | 33 | 33 | 100 |
+| Bíblia | 100 | 100 | 100 | 300 |
 
 O catálogo fica em `perguntas/`, no servidor Node.js. Cada entrada contém a pergunta e a resposta. Use `|` para separar respostas alternativas aceitas na mesma entrada.
 

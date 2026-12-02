@@ -166,6 +166,78 @@ test('partidas de cinco e dez rodadas encerram com classificação e permitem re
   }
 });
 
+test('limita perguntas surpresa e repete somente após esgotar as elegíveis', () => {
+  const server = loadServer();
+  const { ana, room } = roomWithThree(server);
+  const pool = require('../perguntas/filmes.json').facil;
+  const eligible = pool.filter(([question]) => question.trim().split(/\s+/).length <= 10);
+  const seen = new Set();
+  assert.ok(eligible.length > 0);
+  assert.equal(ana.send('action', { action: 'start', theme: 'filmes', difficulty: 'facil', maxWords: 11 }).ok, false);
+  for (let i = 0; i <= eligible.length; i++) {
+    assert.equal(ana.send('action', { action: 'start', theme: 'filmes', difficulty: 'facil', maxWords: 10 }).ok, true);
+    assert.ok(room.wordCount <= 10);
+    if (i < eligible.length) assert.equal(seen.has(room.question), false);
+    else assert.equal(seen.has(room.question), true);
+    seen.add(room.question);
+    const picker = server.io.sockets.sockets.get(room.players[room.turnIndex].socketId);
+    assert.equal(picker.send('action', { action: 'reveal', index: 0 }).ok, true);
+    assert.equal(picker.send('action', { action: 'guess', guess: room.answer.split('|')[0].trim() }).ok, true);
+    assert.equal(ana.send('action', { action: room.result.standings ? 'rematch' : 'nextRound' }).ok, true);
+  }
+  for (const maxWords of [15, 20]) {
+    assert.equal(ana.send('nextSettings', { theme: 'filmes', difficulty: 'medio', maxWords }).ok, true);
+    assert.equal(ana.send('nextSettings', null).settings.maxWords, maxWords);
+    assert.equal(ana.send('action', { action: 'start' }).ok, true);
+    assert.ok(room.wordCount <= maxWords);
+    const picker = server.io.sockets.sockets.get(room.players[room.turnIndex].socketId);
+    picker.send('action', { action: 'reveal', index: 0 });
+    picker.send('action', { action: 'guess', guess: room.answer.split('|')[0].trim() });
+    ana.send('action', { action: 'nextRound' });
+  }
+});
+
+test('sorteia perguntas bíblicas em cada nível com limite de palavras', () => {
+  const server = loadServer();
+  const { ana, room } = roomWithThree(server);
+  const catalog = require('../perguntas/biblia.json');
+  for (const difficulty of ['facil', 'medio', 'dificil']) {
+    assert.equal(ana.send('action', { action: 'start', theme: 'biblia', difficulty, maxWords: 10 }).ok, true);
+    assert.ok(room.wordCount <= 10);
+    assert.ok(catalog[difficulty].some(([question]) => question === room.question));
+    const picker = server.io.sockets.sockets.get(room.players[room.turnIndex].socketId);
+    assert.equal(picker.send('action', { action: 'reveal', index: 0 }).ok, true);
+    assert.equal(picker.send('action', { action: 'guess', guess: room.answer.split('|')[0].trim() }).ok, true);
+    assert.equal(ana.send('action', { action: 'nextRound' }).ok, true);
+  }
+});
+
+test('tempo esgotado passa a escolha e o palpite, com pausa preservando o restante', () => {
+  const server = loadServer();
+  const { ana, bruno, a, b, room } = roomWithThree(server);
+  const action = (socket, type, data = {}) => socket.send('action', { action: type, ...data });
+  assert.equal(action(ana, 'start', { mode: 'custom', question: 'Qual cor do céu?', answer: 'Azul' }).ok, true);
+  assert.ok(room.turnDeadline - Date.now() > 29000);
+  assert.equal(action(ana, 'pause').ok, true);
+  const remaining = room.pausedTime;
+  assert.equal(room.turnDeadline, null);
+  assert.ok(remaining > 29000 && remaining <= 30000);
+  assert.equal(action(ana, 'resume').ok, true);
+  assert.ok(room.turnDeadline - Date.now() <= remaining);
+  room.turnDeadline = Date.now() - 1;
+  assert.equal(action(ana, 'reveal', { index: 0 }).ok, false);
+  assert.equal(room.players[room.turnIndex].id, b.playerId);
+  assert.equal(action(bruno, 'reveal', { index: 0 }).ok, true);
+  assert.equal(room.guessOrder[room.guessIndex], b.playerId);
+  room.turnDeadline = Date.now() - 1;
+  assert.equal(action(bruno, 'guess', { guess: 'Azul' }).ok, false);
+  assert.notEqual(room.guessOrder[room.guessIndex], b.playerId);
+  assert.ok(room.events.some(message => message.includes('ficou sem tempo')));
+  assert.equal(ana.send('closeRoom', {}).ok, true);
+  assert.equal(server.rooms.has(a.code), false);
+  assert.equal(room.turnTimer._destroyed, true);
+});
+
 test('só o anfitrião pausa e retoma sem perder a vez de quem se reconecta', () => {
   const server = loadServer();
   const { ana, bruno, a, b, room } = roomWithThree(server);
