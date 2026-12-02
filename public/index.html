@@ -11,6 +11,9 @@
   <style>
     :root{color-scheme:dark;--bg:#101526;--panel:#1b2338;--panel2:#252f49;--ink:#f4f7ff;--muted:#aab7d2;--line:#3b4866;--mint:#96f5d3;--purple:#b6a9ff;--warning:#ffd58f;--error:#ffb4c2}
     *{box-sizing:border-box} [hidden]{display:none!important}
+    html{scrollbar-color:var(--muted) var(--panel2)}
+    *{scrollbar-color:var(--muted) var(--panel2);scrollbar-width:thin}
+    ::selection{background:var(--purple);color:var(--bg)}
     body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
     button,input,textarea,select{font:inherit} button{cursor:pointer} button:disabled{opacity:.45;cursor:not-allowed}
     button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
@@ -33,6 +36,16 @@
     select:hover{border-color:var(--mint)}
     select:disabled{opacity:.6;cursor:not-allowed}
     select option{background:var(--panel);color:var(--ink)}
+    input,textarea{caret-color:var(--mint)}
+    input:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+    @supports (appearance:base-select){
+      select,select::picker(select){appearance:base-select}
+      select::picker-icon{display:none}
+      select::picker(select){margin-top:5px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 12px 28px #0003}
+      select option{min-height:44px;align-items:center;gap:8px;padding:10px;border-radius:8px;white-space:normal}
+      select option:hover,select option:focus-visible{background:var(--panel2)}
+      select option:checked{color:var(--mint);font-weight:800}
+    }
     .btn{display:inline-flex;justify-content:center;align-items:center;gap:8px;border:0;border-radius:12px;min-height:45px;padding:10px 17px;font-weight:850;transition:filter .15s,transform .15s}
     .btn:enabled:hover{filter:brightness(1.08);transform:translateY(-1px)}
     .danger{color:#ffdce6;background:#542d40;border:1px solid #af617d}.danger:hover{background:#68334b}.primary{color:#122c2b;background:linear-gradient(110deg,var(--mint),#aff5fc)}.secondary{color:#eef2ff;background:#35415e;border:1px solid #576688}.ghost{color:#dce5f7;background:transparent;border:1px solid var(--line)}
@@ -72,6 +85,8 @@
     .whose{border:1px solid #5c8f8b;background:#2a4547;border-radius:12px;padding:13px 14px;margin:0 0 14px}.whose .mini{font-size:11px;letter-spacing:.1em;font-weight:800;text-transform:uppercase;color:#bcdfd4}
     .whose.my-turn{border:2px solid var(--mint)}
     .caption.my-turn{color:var(--mint)}
+    .turn-alert{border:2px solid var(--mint);background:var(--panel2);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:800;margin:0 0 12px}
+    .turn-alert-settings{margin:12px 0 0}
     .whose strong{display:block;font-size:23px;letter-spacing:-.025em}.order{font-size:12px;color:#c4d2e6;overflow-wrap:anywhere}
     .guessform{display:flex;flex-direction:column;gap:9px}.feedback{font-size:14px;color:var(--warning);margin:12px 0 0}.feedback:empty{margin:0}
     #guess-caption{margin:0 0 4px;overflow-wrap:anywhere}
@@ -296,6 +311,8 @@
         </section>
         <aside class="side">
           <section class="card" id="guess-panel"><h3>Hora dos palpites</h3>
+            <p id="your-turn-alert" class="turn-alert" role="status" hidden></p>
+            <label class="choice turn-alert-settings"><input id="turn-alert-enabled" type="checkbox"> Som ou vibração na minha vez</label>
             <div class="whose" id="turn-status">
               <div class="mini" id="guess-count"></div>
               <strong id="guess-caption"></strong>

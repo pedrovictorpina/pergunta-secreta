@@ -12,6 +12,7 @@
   let logCount = 0;
   let logVersion = null;
   let clockOffset = 0;
+  let lastTurn = null, audioContext = null;
   const queryRoom = new URLSearchParams(location.search).get('sala');
   const urlCode = String(queryRoom || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
 
@@ -68,6 +69,7 @@
     }
   }
   function backToStart(message) {
+    lastTurn = null;
     ready = false;
     connecting = false;
     reconnecting = false;
@@ -269,6 +271,7 @@
     matchSettings.hidden = state.round !== 0;
     $('lobby-players').innerHTML = state.players.map(p => playerMarkup(p, true)).join('');
     if (state.phase === 'lobby') {
+      lastTurn = { phase: 'lobby' };
       const hasPlayers = players.some(p => p.connected);
       if (!ready || !isHost) lobbySettings = null;
       else if (!lobbySettings) {
@@ -297,6 +300,16 @@
     const guesser = players.find(p => p.id === currentId);
     const iCanPick = ready && !state.paused && state.phase === 'pick' && picker?.id === myPlayerId;
     const iCanGuess = ready && !state.paused && guessing && currentId === myPlayerId;
+    const owner = guessing ? currentId : picker?.id;
+    const turn = { phase: state.phase, owner, deadline: state.turnDeadline, paused: state.paused };
+    const changed = lastTurn && (lastTurn.phase !== turn.phase || lastTurn.owner !== turn.owner || lastTurn.deadline !== turn.deadline);
+    const resumed = lastTurn?.paused && lastTurn.phase === turn.phase && lastTurn.owner === turn.owner;
+    if (changed && !resumed && (iCanPick || iCanGuess) && $('turn-alert-enabled').checked) alertTurn();
+    lastTurn = turn;
+    const turnAlert = $('your-turn-alert');
+    const alertMessage = iCanPick ? 'Sua vez! Escolha uma palavra.' : iCanGuess ? 'Sua vez! Dê seu palpite.' : '';
+    if (turnAlert.textContent !== alertMessage) turnAlert.textContent = alertMessage;
+    turnAlert.hidden = !alertMessage;
     const round = `Rodada ${state.round} de ${state.matchLength}`;
     $('round-label').textContent = state.questionLabel ? `${round} · ${state.questionLabel}` : round;
     const revealed = Object.keys(state.revealed || {}).length;
@@ -363,6 +376,18 @@
     timer.hidden = remaining == null;
     if (remaining != null) timer.textContent = `Tempo ${state.paused ? 'pausado' : 'restante'}: ${Math.ceil(Math.max(0, remaining) / 1000)} s`;
   }
+  function alertTurn() {
+    if (navigator.vibrate?.([200, 100, 200])) return;
+    if (!audioContext || audioContext.state !== 'running') return;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.frequency.value = 660;
+    gain.gain.setValueAtTime(0.15, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.25);
+    oscillator.connect(gain).connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.25);
+  }
   async function copy(text, successMessage) {
     showError('invite-status', '');
     if (navigator.clipboard) {
@@ -380,6 +405,15 @@
     field.select();
   }
   function bind() {
+    $('turn-alert-enabled').addEventListener('change', () => {
+      if (!$('turn-alert-enabled').checked) return;
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      try {
+        audioContext ||= new Audio();
+        audioContext.resume().catch(error => console.warn('Não foi possível ativar o som.', error));
+      } catch (error) { console.warn('Não foi possível ativar o som.', error); }
+    });
     $('create-form').addEventListener('submit', e => {
       e.preventDefault(); showError('start-error', '');
       const name = short($('create-name').value);
